@@ -35,6 +35,19 @@ async function openPage(br, url, w, h) {
     return pg;
 }
 
+// 화면의 '오늘'을 정한 날짜 09:00 으로 맞춰 엽니다 — 월초 · 월말에 따라 결과가 달라지는 시험용 (실제 날짜와 관계없이 같은 결과)
+async function openPageOn(br, day, url, w, h) {
+    const pg = await br.newPage();
+    await pg.setViewport({ width: w, height: h, isMobile: w < 700, hasTouch: w < 700 });
+    await pg.evaluateOnNewDocument(`(()=>{const R=Date,off=new R('${day}T09:00:00').getTime()-R.now();class D extends R{constructor(...a){a.length?super(...a):super(R.now()+off)}static now(){return R.now()+off}};window.Date=D;})()`);
+    const errs = []; pg.on('pageerror', e => errs.push(String(e).slice(0, 200)));
+    pg.on('dialog', d => d.accept());
+    await pg.goto(url, { waitUntil: 'networkidle0' });
+    await pg.waitForFunction(() => document.documentElement.hasAttribute('data-kob-ready'), { timeout: 20000 });
+    pg.__errs = errs;
+    return pg;
+}
+
 srv.listen(PORT, async () => {
     const br = await pp.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--autoplay-policy=no-user-gesture-required'] });
     const base = `http://localhost:${PORT}/`;
@@ -352,8 +365,9 @@ srv.listen(PORT, async () => {
 
         // ---------- 11/17 다니엘님: [오늘] 을 누르면 오늘 날짜 줄이 일정 칸 맨 위에 (가운데 아님) ----------
         console.log('[T] [오늘] — 오늘 날짜를 맨 위로');
+        // 날짜는 월 중순(11/15)으로 고정 — 실제 날짜가 1일이면 넘길 내용이 없고 월말이면 맨 위까지 못 올라가 결과가 달라졌습니다 (2026-12-01). 월말은 [NM] 에서 확인
         for (const [tw, th] of [[390, 800], [360, 640], [430, 932], [800, 400], [1200, 838]]) {
-            const m = await openPage(br, base + '?mode=calendar', tw, th);
+            const m = await openPageOn(br, '2026-11-15', base + '?mode=calendar', tw, th);
             await m.evaluate(u => enterApp(u), ADMIN);
             const r = await m.evaluate(async (me) => {
                 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -372,11 +386,9 @@ srv.listen(PORT, async () => {
                 const bar = Math.max(...['calm-top', 'cal-head', 'calendar-legend', 'cal-nav-bar', 'cal-day-header'].map(id => document.getElementById(id)).filter(e => e && e.offsetParent !== null && getComputedStyle(e).display !== 'none').map(e => e.getBoundingClientRect().bottom));
                 const r = hd.getBoundingClientRect();
                 const at = document.elementFromPoint(Math.min(60, innerWidth - 5), r.top + r.height / 2);
-                // 월말(예: 11/30)에는 오늘 아래에 그 달 날짜가 거의 없어 목록 끝까지 넘겨도 오늘 줄이 맨 위까지 못 올라감 → 끝까지 넘겼고 오늘 줄이 보이면 통과 (2026-11-30)
-                const atBottom = !!sc && sc.scrollHeight - sc.clientHeight - sc.scrollTop < 2;
-                return { gap: Math.round(top - bar), seen: !!(at && at.closest('[data-today]')), scrolled: sc ? sc.scrollTop : 0, atBottom, hasFresh: !!document.getElementById('calm-fresh') };
+                return { gap: Math.round(top - bar), seen: !!(at && at.closest('[data-today]')), scrolled: sc ? sc.scrollTop : 0, hasFresh: !!document.getElementById('calm-fresh') };
             }, ADMIN);
-            ok(!r.hasFresh && r.scrolled > 0 && (Math.abs(r.gap) <= 4 || (r.atBottom && r.gap > 0)) && r.seen, `[오늘] ${tw}x${th} → 오늘 날짜 줄이 고정된 위쪽 줄 바로 아래에 보임 (차이 ${r.gap}px, 보임 ${r.seen}, 넘김 ${r.scrolled}${r.atBottom ? ' · 목록 끝' : ''})`);
+            ok(!r.hasFresh && r.scrolled > 0 && Math.abs(r.gap) <= 4 && r.seen, `[오늘] ${tw}x${th} → 오늘 날짜 줄이 고정된 위쪽 줄 바로 아래에 보임 (차이 ${r.gap}px, 보임 ${r.seen}, 넘김 ${r.scrolled})`);
             ok(m.__errs.length === 0, '스크립트 오류 없음 ' + m.__errs.join(' | '));
             await m.close();
         }
@@ -384,19 +396,7 @@ srv.listen(PORT, async () => {
         // ---------- 12/1 다니엘님: 월말에는 다음 달 초도 보이게 ----------
         console.log('[NM] 월말 — 다음 달 초(1~7일) 일정 이어서 표시');
         {
-            // 화면의 '오늘'을 정한 날짜 09:00 으로 맞춰 엽니다 (실제 날짜와 관계없이 같은 결과)
-            const openOn = async (day, w, h) => {
-                const pg = await br.newPage();
-                await pg.setViewport({ width: w, height: h, isMobile: w < 700, hasTouch: w < 700 });
-                await pg.evaluateOnNewDocument(`(()=>{const R=Date,off=new R('${day}T09:00:00').getTime()-R.now();class D extends R{constructor(...a){a.length?super(...a):super(R.now()+off)}static now(){return R.now()+off}};window.Date=D;})()`);
-                const errs = []; pg.on('pageerror', e => errs.push(String(e).slice(0, 200)));
-                pg.on('dialog', d => d.accept());
-                await pg.goto(base + '?mode=calendar', { waitUntil: 'networkidle0' });
-                await pg.waitForFunction(() => document.documentElement.hasAttribute('data-kob-ready'), { timeout: 20000 });
-                await pg.evaluate(u => enterApp(u), ADMIN);
-                pg.__errs = errs;
-                return pg;
-            };
+            const openOn = async (day, w, h) => { const pg = await openPageOn(br, day, base + '?mode=calendar', w, h); await pg.evaluate(u => enterApp(u), ADMIN); return pg; };
             // 오늘 -20일 ~ +20일에 팀별 · 전사 · 영업 일정을 하루 1건씩
             const seedAround = (me) => {
                 const t = new Date();
