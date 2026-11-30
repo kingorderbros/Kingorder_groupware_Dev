@@ -372,9 +372,11 @@ srv.listen(PORT, async () => {
                 const bar = Math.max(...['calm-top', 'cal-head', 'calendar-legend', 'cal-nav-bar', 'cal-day-header'].map(id => document.getElementById(id)).filter(e => e && e.offsetParent !== null && getComputedStyle(e).display !== 'none').map(e => e.getBoundingClientRect().bottom));
                 const r = hd.getBoundingClientRect();
                 const at = document.elementFromPoint(Math.min(60, innerWidth - 5), r.top + r.height / 2);
-                return { gap: Math.round(top - bar), seen: !!(at && at.closest('[data-today]')), scrolled: sc ? sc.scrollTop : 0, hasFresh: !!document.getElementById('calm-fresh') };
+                // 월말(예: 11/30)에는 오늘 아래에 그 달 날짜가 거의 없어 목록 끝까지 넘겨도 오늘 줄이 맨 위까지 못 올라감 → 끝까지 넘겼고 오늘 줄이 보이면 통과 (2026-11-30)
+                const atBottom = !!sc && sc.scrollHeight - sc.clientHeight - sc.scrollTop < 2;
+                return { gap: Math.round(top - bar), seen: !!(at && at.closest('[data-today]')), scrolled: sc ? sc.scrollTop : 0, atBottom, hasFresh: !!document.getElementById('calm-fresh') };
             }, ADMIN);
-            ok(!r.hasFresh && r.scrolled > 0 && Math.abs(r.gap) <= 4 && r.seen, `[오늘] ${tw}x${th} → 오늘 날짜 줄이 고정된 위쪽 줄 바로 아래에 보임 (차이 ${r.gap}px, 보임 ${r.seen}, 넘김 ${r.scrolled})`);
+            ok(!r.hasFresh && r.scrolled > 0 && (Math.abs(r.gap) <= 4 || (r.atBottom && r.gap > 0)) && r.seen, `[오늘] ${tw}x${th} → 오늘 날짜 줄이 고정된 위쪽 줄 바로 아래에 보임 (차이 ${r.gap}px, 보임 ${r.seen}, 넘김 ${r.scrolled}${r.atBottom ? ' · 목록 끝' : ''})`);
             ok(m.__errs.length === 0, '스크립트 오류 없음 ' + m.__errs.join(' | '));
             await m.close();
         }
