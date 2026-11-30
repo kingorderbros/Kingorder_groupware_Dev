@@ -10,6 +10,7 @@
 | DB | Supabase 개발 프로젝트 (킹오더챗·킹오더 세일즈와 같은 프로젝트를 공유) |
 | 실행 | `npm run dev` → http://localhost:8788, 가짜 서버 `npm run mock` → :8800 |
 | 시험 | `npm run check` (문법 + `tools/test-*.js`), 화면 흐름 `node tools/e2e-*.js` |
+| 화면 스타일 | Tailwind 를 미리 만든 `css/tw.css` 사용(CDN 안 씀). 새 class 를 쓰면 `npm run build:css` 로 다시 만들어 함께 올립니다(`npm run check` 가 최신인지 확인) |
 
 ### 구조
 - 화면 전체가 `index.html` 한 파일에 있습니다(그룹웨어·파트너센터 `?mode=partner`·운행일지 `?mode=mobile`·킹오더일정 `?mode=calendar`). 충돌이 잦으므로 작업 전에 수정할 화면·함수 이름을 상대방에게 알립니다.
