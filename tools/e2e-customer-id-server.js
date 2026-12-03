@@ -19,7 +19,12 @@ srv.listen(8806,async()=>{const br=await pp.launch({executablePath:'/Application
    const fake=Object.create(real);
    Object.defineProperty(fake,'mode',{get:()=> 'supabase'});
    Object.defineProperty(fake,'authed',{get:()=> true});
-   fake.rpc=async(name,args)=>{ rpcCalls++; if(rpcFail||name!=='next_customer_ids') throw new Error('함수 없음'); const k=args.p_count||1; counter=Math.max(counter,serverMax)+k; return counter-k+1; };
+   const docMax={contracts:10,quotes:20}, docCnt={contracts:0,quotes:0};
+   fake.rpc=async(name,args)=>{ rpcCalls++; if(rpcFail) throw new Error('함수 없음');
+     const k=args.p_count||1;
+     if(name==='next_doc_ids'){ const kd=args.p_kind; docCnt[kd]=Math.max(docCnt[kd],docMax[kd])+k; return docCnt[kd]-k+1; }
+     if(name!=='next_customer_ids') throw new Error('함수 없음');
+     counter=Math.max(counter,serverMax)+k; return counter-k+1; };
    window.kobDb=fake;
    customers.splice(0,customers.length);
    for(let i=1;i<=40;i++) customers.push({id:'c'+i,name:'업체'+i,kind:'direct',status:'미거래'});
@@ -64,6 +69,22 @@ srv.listen(8806,async()=>{const br=await pp.launch({executablePath:'/Application
    r.modalPrefill=customerIdPool.length; closePartnerModal();
    customerIdPool.length=0; openCustomerModal(); await new Promise(s=>setTimeout(s,50));
    r.custModalPrefill=customerIdPool.length; try{closeCustomerModal();}catch(e){}
+   // v1.1.65 — 계약 · 견적 번호 (내 화면엔 CTR-0003 · QT-0005 까지, 서버엔 CTR-0010 · QT-0020 까지)
+   contracts.splice(0,contracts.length,{id:'CTR-0001',name:'계약1'},{id:'CTR-0003',name:'계약3'});
+   quotes.splice(0,quotes.length,{id:'QT-0005',customerName:'견적5'});
+   docIdPools.contracts.length=0; docIdPools.quotes.length=0;
+   await fillDocIdPool('contracts',2); await fillDocIdPool('quotes',2);
+   r.ctr=newContractId(); r.qt=newQuoteId(); r.qtPreview=quoteNextId();
+   // 견적이 같은 번호로 거절됨 — 열린 견적 창도 새 번호로, 새 번호로 다시 저장
+   const qSaved=[]; fake.save=(t,row)=>{ (t==='quotes'?qSaved:saved).push(row.id+':'+(row.name||row.customerName)); return Promise.resolve(); };
+   quotes.push({id:'QT-0030',customerName:'남의 견적'});
+   openQuoteModal('QT-0030');
+   window.dispatchEvent(new CustomEvent('kob-db-dup',{detail:{table:'quotes',id:'QT-0030',mine:{id:'QT-0030',customerName:'내 견적'}}}));
+   await new Promise(s=>setTimeout(s,100));
+   r.qtRepointed=document.getElementById('edit-quote-id').value;
+   r.qtResaved=(quotes.find(q=>q.customerName==='내 견적')||{}).id||'(없음)';
+   r.qtOtherKept=(quotes.find(q=>q.id==='QT-0030')||{}).customerName;
+   try{closeQuoteModal();}catch(e){}
    window.kobDb=real;
    return r;
  });
@@ -79,6 +100,11 @@ srv.listen(8806,async()=>{const br=await pp.launch({executablePath:'/Application
    '같은 번호 거절 때 열린 창은 새 번호로 바뀜':!!out.repointed&&out.repointed!=='c77',
    '열린 창을 저장해도 남의 업체는 그대로':out.otherKept==='남의 업체',
    '업체 등록 창 열면 번호 미리 받음':out.modalPrefill>=3&&out.custModalPrefill>=3,
+   '계약 번호는 서버 번호 CTR-0011':out.ctr==='CTR-0011',
+   '견적 번호는 서버 번호 QT-0021':out.qt==='QT-0021',
+   '견적 저장 전 표시 번호도 서버 번호':out.qtPreview==='QT-0022',
+   '견적 같은 번호 거절 → 열린 창 · 새 번호로 다시 저장':out.qtRepointed!=='QT-0030'&&/^QT-\d{4}$/.test(out.qtResaved)&&out.qtResaved!=='QT-0030'&&out.qtRepointed===out.qtResaved,
+   '남의 견적은 그대로':out.qtOtherKept==='남의 견적',
    '화면 오류 없음':errs.length===0,
  };
  console.log(JSON.stringify(out,null,1));
