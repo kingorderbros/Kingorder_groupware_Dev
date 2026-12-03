@@ -70,7 +70,7 @@
     <script src="config/app-config.js"></script>
     <!-- 화면 버전 (2026-11-16) — 배포할 때마다 올립니다. 개발 · 운영 화면 아래에 "그룹웨어 v1.1.0 · 운영" 처럼 보입니다.
          groupware = 그룹웨어 화면 · calendar = 킹오더일정(?mode=calendar) -->
-    <script>window.KOB_VERSION = { groupware: '1.1.62', calendar: '1.0.10', date: '2026-12-03' };</script>
+    <script>window.KOB_VERSION = { groupware: '1.1.63', calendar: '1.0.10', date: '2026-12-03' };</script>
     <script>
         (function () {
             // manifest 는 **여기서 만들어 답니다.** (2026-09-05 고침)
@@ -41759,6 +41759,7 @@ await fetch('${escapeHtml(url)}', { method: 'POST', headers: { 'Content-Type': '
         }
 
         function openCustomerModal(customerId = null, onSaved = null, onCanceled = null) {
+            if (!customerId) { try { fillCustomerIdPool(3); } catch (e) { /* 예전 방식으로 */ } }   // 새 등록 — 저장 전에 서버 번호를 받아 둡니다 (v1.1.63)
             customerModalOnSaved = (typeof onSaved === 'function') ? onSaved : null;
             customerModalOnCanceled = (typeof onCanceled === 'function') ? onCanceled : null;
             const modal = document.getElementById('customer-modal');
@@ -50097,6 +50098,7 @@ await fetch('${escapeHtml(url)}', { method: 'POST', headers: { 'Content-Type': '
         // 상호 · 업체 유형 · 상위업체 · 거래상태 · 사업자 · 담당자처럼 **모든 업체에 공통인 것**을 다룹니다.
         // 가맹점의 운영 · 결제 정보는 [가맹점 상세](고객 등록 창), 거래 조건은 거래처 관리 › 파트너사 탭에서 다룹니다.
         function openPartnerModal(partnerId = null) {
+            if (!partnerId) { try { fillCustomerIdPool(3); } catch (e) { /* 예전 방식으로 */ } }   // 새 등록 — 저장 전에 서버 번호를 받아 둡니다 (v1.1.63)
             const p = partnerId ? partners.find(x => x.id === partnerId) : null;
             if (partnerId && !p) return;
             const form = document.getElementById('partner-form');
