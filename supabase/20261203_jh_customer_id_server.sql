@@ -43,3 +43,34 @@ grant execute on function public.next_customer_ids(int) to authenticated;
 -- select public.next_customer_ids(1);   -- (로그인 정보 없이 SQL Editor 에서는 kob_is_staff() 가 false 라 오류가 정상)
 select (select max((substring(id from '^c([0-9]+)$'))::bigint) from public.customers where id ~ '^c[0-9]+$') as "지금 가장 큰 업체 번호",
        (select n from public.id_counters where kind = 'customers') as "서버 카운터(처음엔 비어 있음)";
+
+-- ---------- 계약(CTR-0001) · 견적(QT-0001) 번호도 서버에서 (v1.1.65) ----------
+-- 같은 문제: 화면이 '내 목록의 가장 큰 번호 + 1' 로 만들어 두 사람이 같은 번호를 만들 수 있었음
+create or replace function public.next_doc_ids(p_kind text, p_count int default 1)
+returns bigint
+language plpgsql security definer set search_path = public as $$
+declare
+    k     int := greatest(1, least(coalesce(p_count, 1), 5000));
+    v_max bigint;
+    v_end bigint;
+begin
+    if not public.kob_is_staff() then
+        raise exception '직원만 번호를 받을 수 있습니다' using errcode = '42501';
+    end if;
+    perform pg_advisory_xact_lock(hashtext('kob_doc_id:' || coalesce(p_kind, '')));
+    if p_kind = 'contracts' then
+        select coalesce(max((substring(id from '^CTR-([0-9]+)$'))::bigint), 0) into v_max from public.contracts where id ~ '^CTR-[0-9]+$';
+    elsif p_kind = 'quotes' then
+        select coalesce(max((substring(id from '^QT-([0-9]+)$'))::bigint), 0) into v_max from public.quotes where id ~ '^QT-[0-9]+$';
+    else
+        raise exception '모르는 번호 종류: %', p_kind using errcode = '22023';
+    end if;
+    insert into public.id_counters (kind, n) values ('doc:' || p_kind, v_max + k)
+        on conflict (kind) do update set n = greatest(public.id_counters.n, v_max) + k
+        returning n into v_end;
+    return v_end - k + 1;
+end $$;
+
+revoke all on function public.next_doc_ids(text, int) from public, anon;
+grant execute on function public.next_doc_ids(text, int) to authenticated;
+-- 되돌리기: drop function if exists public.next_doc_ids(text, int);
