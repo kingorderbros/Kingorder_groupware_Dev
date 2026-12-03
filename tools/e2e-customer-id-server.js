@@ -49,6 +49,16 @@ srv.listen(8806,async()=>{const br=await pp.launch({executablePath:'/Application
    r.dupResaved=again?again.id:'(없음)';
    r.dupSavedCall=saved.find(x=>x.endsWith(':7번가 본사'))||'(저장 안 함)';
    r.dupAdded=customers.length-before;
+   // v1.1.64 — 같은 번호 거절 때 열려 있던 가맹점 상세 창이 남의 업체를 고치지 않는지
+   customers.push({id:'c77',name:'남의 업체',kind:'direct',status:'미거래',contactName:'남'});
+   openCustomerModal('c77');                                   // (내가 방금 등록해 c77 로 연 창이라고 가정)
+   await fillCustomerIdPool(3);
+   window.dispatchEvent(new CustomEvent('kob-db-dup',{detail:{table:'customers',id:'c77',mine:{id:'c77',name:'내 가게',kind:'direct'}}}));
+   await new Promise(s=>setTimeout(s,100));
+   r.repointed=document.getElementById('edit-customer-id').value;
+   try { submitCustomer({preventDefault(){}}); } catch(e) { r.submitErr=String(e).slice(0,80); }
+   r.otherKept=(customers.find(c=>c.id==='c77')||{}).name;
+   try{closeCustomerModal();}catch(e){}
    // 업체 등록 창을 열면 저장 전에 번호를 받아 둠 (v1.1.63)
    customerIdPool.length=0; openPartnerModal(); await new Promise(s=>setTimeout(s,50));
    r.modalPrefill=customerIdPool.length; closePartnerModal();
@@ -66,6 +76,8 @@ srv.listen(8806,async()=>{const br=await pp.launch({executablePath:'/Application
    '엑셀 새 줄 수 2':out.countNew===2,
    '엑셀 전 번호 미리 받음':out.reserved,
    '같은 번호 거절 → 새 번호로 다시 저장':out.dupResaved!=='c41'&&out.dupResaved!=='(없음)'&&out.dupSavedCall.startsWith(out.dupResaved+':')&&out.dupAdded===1,
+   '같은 번호 거절 때 열린 창은 새 번호로 바뀜':!!out.repointed&&out.repointed!=='c77',
+   '열린 창을 저장해도 남의 업체는 그대로':out.otherKept==='남의 업체',
    '업체 등록 창 열면 번호 미리 받음':out.modalPrefill>=3&&out.custModalPrefill>=3,
    '화면 오류 없음':errs.length===0,
  };

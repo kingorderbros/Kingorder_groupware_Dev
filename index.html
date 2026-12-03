@@ -70,7 +70,7 @@
     <script src="config/app-config.js"></script>
     <!-- 화면 버전 (2026-11-16) — 배포할 때마다 올립니다. 개발 · 운영 화면 아래에 "그룹웨어 v1.1.0 · 운영" 처럼 보입니다.
          groupware = 그룹웨어 화면 · calendar = 킹오더일정(?mode=calendar) -->
-    <script>window.KOB_VERSION = { groupware: '1.1.63', calendar: '1.0.10', date: '2026-12-03' };</script>
+    <script>window.KOB_VERSION = { groupware: '1.1.64', calendar: '1.0.10', date: '2026-12-03' };</script>
     <script>
         (function () {
             // manifest 는 **여기서 만들어 답니다.** (2026-09-05 고침)
@@ -12549,6 +12549,7 @@ const QUOTE_TEMPLATES = [
             migratePartnerPasswords(); // 예전 평문 파트너 비밀번호가 남아 있으면 암호화 (2026-09-28)
             // 예전 파트너사 목록을 업체 표로 한 번 옮깁니다 (2026-10-05 업체 통합 — 이미 옮겼으면 아무것도 안 함)
             migrateCompaniesOnce().then(r => { if (r && (r.moved || r.fixed) && typeof renderCompanies === 'function') renderCompanies(); }).catch(() => {});
+            try { fillCustomerIdPool(3); } catch (e) { /* 예전 방식으로 */ }   // 새 업체 번호를 서버에서 미리 받아 둡니다 (v1.1.64 — 로그인 직후)
             syncDeptMenuNames();       // 사이드바 본부 이름도 조직 마스터를 따릅니다
             renderPersonalDashboard(userName, role);
             if (canViewTeam(level)) renderTeamOverview();
@@ -40688,17 +40689,50 @@ await fetch('${escapeHtml(url)}', { method: 'POST', headers: { 'Content-Type': '
         // 서버가 내준 업체 번호 (2026-12-03, v1.1.62) — 내 화면 목록이 늦게 따라와도 남과 같은 번호가 나오지 않게
         let customerIdPool = [];
         let customerIdPoolBusy = null;
+        // 열린 업체 창의 번호 바꾸기 — from 번호를 들고 있는 창만 (from 이 '' 이면 비워 둔 창)
+        function repointOpenCompanyWindows(from, to) {
+            const open = id => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); };
+            const ce = document.getElementById('edit-customer-id');
+            if (ce && open('customer-modal') && ce.value === from) ce.value = to || '';
+            const pe = document.getElementById('edit-partner-id');
+            if (pe && open('partner-modal') && pe.value === from) pe.value = to || '';
+            try {
+                if (partnerIdModalState && partnerIdModalState.partnerId === from) {
+                    partnerIdModalState.partnerId = to || '';
+                    const sel = document.getElementById('pacc-partner');
+                    if (sel) {
+                        Array.from(sel.options).forEach(o => { if (o.value === from && from) o.value = to || ''; });
+                        sel.value = to || '';
+                    }
+                }
+            } catch (e) { /* 아이디 창 준비 전 */ }
+        }
+        function closeCompanyWindowsFor(id) {
+            const ce = document.getElementById('edit-customer-id');
+            if (ce && ce.value === id && typeof closeCustomerModal === 'function') { try { closeCustomerModal(); } catch (e) { /* 무시 */ } }
+            const pe = document.getElementById('edit-partner-id');
+            if (pe && pe.value === id && typeof closePartnerModal === 'function') { try { closePartnerModal(); } catch (e) { /* 무시 */ } }
+            try { if (partnerIdModalState && partnerIdModalState.partnerId === id) closePartnerIdModal(); } catch (e) { /* 무시 */ }
+        }
         // 새로 등록한 업체가 남과 같은 번호여서 서버가 거절한 경우 — 서버에서 새 번호를 받아 다시 저장합니다 (v1.1.62)
         // (예전 화면을 열어 둔 직원과 겹치는 경우 등. 같은 번호 자리는 kob-db 가 서버 자료로 바꿔 두고 목록도 다시 그립니다)
         window.addEventListener('kob-db-dup', async (e) => {
             const d = e.detail || {};
             if (d.table !== 'customers' || !d.mine) return;
             const name = companyNameOf(d.mine) || '업체';
+            // 그 번호를 들고 열려 있는 창(가맹점 상세 · 업체 수정 · 파트너 아이디 만들기)이 남의 업체를 고치지 않도록
+            // 바로 새 번호로 바꿔 둡니다. 번호가 아직 없으면 비워 두고(저장하면 새로 등록), 끝내 못 받으면 창을 닫습니다 (v1.1.64)
+            let newId = customerIdPool.length ? newCompanyId() : '';
+            repointOpenCompanyWindows(d.id, newId);
             try {
-                await fillCustomerIdPool(1);
-                if (!customerIdPool.length) throw new Error('서버 번호 없음');
+                if (!newId) {
+                    await fillCustomerIdPool(1);
+                    if (!customerIdPool.length) throw new Error('서버 번호 없음');
+                    newId = newCompanyId();
+                    repointOpenCompanyWindows('', newId);
+                }
                 const copy = JSON.parse(JSON.stringify(d.mine));
-                copy.id = newCompanyId();
+                copy.id = newId;
                 customers.push(copy);
                 saveCustomers();
                 if (typeof renderCompanies === 'function') renderCompanies();
@@ -40706,6 +40740,7 @@ await fetch('${escapeHtml(url)}', { method: 'POST', headers: { 'Content-Type': '
                 showAppToast(`'${name}' 은(는) 다른 직원이 같은 번호로 먼저 등록해, 새 번호로 다시 저장했습니다.`, 'orange');
             } catch (err) {
                 console.error('[업체] 같은 번호 — 다시 저장하지 못했습니다', d.id, d.mine, err);
+                closeCompanyWindowsFor('');
                 showAppToast(`'${name}' 은(는) 다른 직원이 같은 번호로 먼저 등록해 저장되지 않았습니다. 새로고침한 뒤 다시 등록해 주세요.`, 'red');
             }
         });
