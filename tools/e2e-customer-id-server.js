@@ -49,6 +49,11 @@ srv.listen(8806,async()=>{const br=await pp.launch({executablePath:'/Application
    r.dupResaved=again?again.id:'(없음)';
    r.dupSavedCall=saved.find(x=>x.endsWith(':7번가 본사'))||'(저장 안 함)';
    r.dupAdded=customers.length-before;
+   // 업체 등록 창을 열면 저장 전에 번호를 받아 둠 (v1.1.63)
+   customerIdPool.length=0; openPartnerModal(); await new Promise(s=>setTimeout(s,50));
+   r.modalPrefill=customerIdPool.length; closePartnerModal();
+   customerIdPool.length=0; openCustomerModal(); await new Promise(s=>setTimeout(s,50));
+   r.custModalPrefill=customerIdPool.length; try{closeCustomerModal();}catch(e){}
    window.kobDb=real;
    return r;
  });
@@ -61,6 +66,7 @@ srv.listen(8806,async()=>{const br=await pp.launch({executablePath:'/Application
    '엑셀 새 줄 수 2':out.countNew===2,
    '엑셀 전 번호 미리 받음':out.reserved,
    '같은 번호 거절 → 새 번호로 다시 저장':out.dupResaved!=='c41'&&out.dupResaved!=='(없음)'&&out.dupSavedCall.startsWith(out.dupResaved+':')&&out.dupAdded===1,
+   '업체 등록 창 열면 번호 미리 받음':out.modalPrefill>=3&&out.custModalPrefill>=3,
    '화면 오류 없음':errs.length===0,
  };
  console.log(JSON.stringify(out,null,1));
