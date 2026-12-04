@@ -70,7 +70,7 @@
     <script src="config/app-config.js"></script>
     <!-- 화면 버전 (2026-11-16) — 배포할 때마다 올립니다. 개발 · 운영 화면 아래에 "그룹웨어 v1.1.0 · 운영" 처럼 보입니다.
          groupware = 그룹웨어 화면 · calendar = 킹오더일정(?mode=calendar) -->
-    <script>window.KOB_VERSION = { groupware: '1.1.71', calendar: '1.0.11', date: '2026-12-04' };</script>
+    <script>window.KOB_VERSION = { groupware: '1.1.72', calendar: '1.0.12', date: '2026-12-04' };</script>
     <script>
         (function () {
             // manifest 는 **여기서 만들어 답니다.** (2026-09-05 고침)
@@ -12815,7 +12815,7 @@ const QUOTE_TEMPLATES = [
             if (n.type === 'schedule-deleted') return `<b>${escapeHtml(n.title)}</b> 일정이 <b>삭제</b>되었습니다.${n.detail ? `<br><span class="text-xs text-gray-600">${escapeHtml(n.detail)}</span>` : ''}`;
             if (n.type === 'schedule-restored') return `<b>${escapeHtml(n.title)}</b> 취소 · 삭제했던 일정이 <b>다시 진행</b>됩니다.${n.detail ? `<br><span class="text-xs text-gray-600">${escapeHtml(n.detail)}</span>` : ''}`;
             if (n.type === 'schedule-invite') return `<b>${escapeHtml(n.by || '')}</b> 님이 <b>${escapeHtml(n.title)}</b> 일정에 초대했습니다.${n.detail ? `<br><span class="text-xs text-gray-600">${escapeHtml(n.detail)}</span>` : ''}`;
-            if (n.type === 'schedule-reminder') return `<b>${escapeHtml(n.title)}</b> 일정이 ${/^지금 시작/.test(n.detail || '') ? '지금 시작합니다' : '곧 시작됩니다'}.${n.detail ? `<br><span class="text-xs text-gray-600">${escapeHtml(n.detail)}</span>` : ''}`;
+            if (n.type === 'schedule-reminder') { const now0 = /^지금 시작합니다 · /.test(n.detail || ''); const dt = now0 ? '일정 시간 알림 · ' + n.detail.replace(/^지금 시작합니다 · /, '') : n.detail; return `<b>${escapeHtml(n.title)}</b> 일정이 ${now0 ? '지금 시작합니다' : '곧 시작됩니다'}.${dt ? `<br><span class="text-xs text-gray-600">${escapeHtml(dt)}</span>` : ''}`; }   // 일정 시간 알림은 문구 겹치지 않게 (2026-12-04)
             if (n.type === 'collab-taken') return `<b>${escapeHtml(n.title)}</b> 함께 받은 협업 요청이 처리되었습니다.${n.detail ? `<br><span class="text-xs text-gray-600">${escapeHtml(n.detail)}</span>` : ''}`;
             if (n.type === 'collab-comment') return `<b>${escapeHtml(n.title)}</b> 협업 요청에 코멘트가 등록되었습니다.${n.detail ? `<br><span class="text-xs text-gray-600">${escapeHtml(n.detail)}</span>` : ''}`;
             if (n.type === 'collab-transferred') return `<b>${escapeHtml(n.title)}</b> 요청 담당이 이관되었습니다.${n.detail ? `<br><span class="text-xs text-gray-600">${escapeHtml(n.detail)}</span>` : ''}`;
