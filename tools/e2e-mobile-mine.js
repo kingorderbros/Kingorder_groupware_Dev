@@ -11,7 +11,7 @@ const srv=http.createServer((q,r)=>{const u=new URL(q.url,'http://x');let p=deco
  if(p==='/api/drivers')return J({drivers:['김운전','박남']});
  if(p==='/api/vehicles')return J({vehicles:[{id:'CAR-1',plate:'1가1',model:'1호차',status:'운행가능'}]});
  if(p.startsWith('/api/'))return J({reservations:[],logs:[]});
- fs.readFile(path.join(ROOT,p),(e,b)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'content-type':p.endsWith('.html')?'text/html; charset=utf-8':p.endsWith('.js')?'text/javascript':p.endsWith('.png')?'image/png':'application/octet-stream'});r.end(b);});});
+ fs.readFile(path.join(ROOT,p),(e,b)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'content-type':p.endsWith('.css')?'text/css':p.endsWith('.html')?'text/html; charset=utf-8':p.endsWith('.js')?'text/javascript':p.endsWith('.png')?'image/png':'application/octet-stream'});r.end(b);});});
 const out=[];const ok=(c,m)=>out.push((c?'  ✓ ':'  ✗ ')+m);
 const enter=async(pg)=>{await pg.goto('http://localhost:8816/?mode=mobile',{waitUntil:'networkidle0'});await new Promise(s=>setTimeout(s,600));await pg.select('#m-driver-select','김운전').catch(()=>{});await pg.evaluate(()=>mobileEnterForm());await new Promise(s=>setTimeout(s,1200));};
 const list=(pg)=>pg.evaluate(()=>({txt:document.getElementById('m-recent-list').innerText.replace(/\s+/g,' '),sum:document.getElementById('m-mine-summary').innerText.replace(/\s+/g,' '),month:document.getElementById('m-mine-month').value}));

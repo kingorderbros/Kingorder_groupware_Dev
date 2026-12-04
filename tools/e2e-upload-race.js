@@ -5,7 +5,7 @@ const srv=http.createServer((q,r)=>{const u=new URL(q.url,'http://x');let p=deco
  if(p==='/config/app-config.js'){r.writeHead(200,{'content-type':'text/javascript'});return r.end("window.KOB_CONFIG={env:'dev',supabaseUrl:'',supabaseAnonKey:'',apiBase:''};");}
  if(p==='/api/files/upload'){const ch=[];q.on('data',c=>ch.push(c));q.on('end',()=>setTimeout(()=>{const key=`staff/2026/09/00000000-0000-0000-0000-${String(++seq).padStart(12,'0')}`;r.writeHead(200,{'content-type':'application/json'});r.end(JSON.stringify({ok:true,file:{path:key,name:u.searchParams.get('name'),type:u.searchParams.get('type'),size:3}}));},1500));return;}
  if(p.startsWith('/api/')){r.writeHead(404);return r.end('{}');}
- fs.readFile(path.join(ROOT,p),(e,b)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'content-type':p.endsWith('.html')?'text/html; charset=utf-8':p.endsWith('.js')?'text/javascript':'application/octet-stream'});r.end(b);});});
+ fs.readFile(path.join(ROOT,p),(e,b)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'content-type':p.endsWith('.css')?'text/css':p.endsWith('.html')?'text/html; charset=utf-8':p.endsWith('.js')?'text/javascript':'application/octet-stream'});r.end(b);});});
 srv.listen(8812,async()=>{const br=await pp.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:'new'});const pg=await br.newPage();
  const errs=[];pg.on('pageerror',e=>errs.push(String(e).slice(0,200)));pg.on('console',m=>{if(m.type()==='warning'||m.type()==='error')errs.push(m.type()+': '+m.text().slice(0,160))});pg.on('dialog',d=>{errs.push('dialog: '+d.message().slice(0,100));d.accept()});
  await pg.goto('http://localhost:8812/',{waitUntil:'networkidle0'});
