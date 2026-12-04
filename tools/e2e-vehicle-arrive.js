@@ -10,7 +10,7 @@ const srv=http.createServer((q,r)=>{let p=decodeURIComponent(q.url.split('?')[0]
  if(p==='/api/drivers')return J({drivers:['김운전']});
  if(p==='/api/vehicles')return J({vehicles:[{id:'CAR-1',plate:'1가1',model:'1호차',status:'운행가능'}]});
  if(p.startsWith('/api/'))return J({reservations:[],logs:[]});
- fs.readFile(path.join(ROOT,p),(e,b)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'content-type':p.endsWith('.html')?'text/html; charset=utf-8':p.endsWith('.js')?'text/javascript':p.endsWith('.png')?'image/png':'application/octet-stream'});r.end(b);});});
+ fs.readFile(path.join(ROOT,p),(e,b)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'content-type':p.endsWith('.css')?'text/css':p.endsWith('.html')?'text/html; charset=utf-8':p.endsWith('.js')?'text/javascript':p.endsWith('.png')?'image/png':'application/octet-stream'});r.end(b);});});
 const out=[];const ok=(c,m)=>out.push((c?'  ✓ ':'  ✗ ')+m);
 srv.listen(8815,async()=>{const br=await pp.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:'new'});
  const errs=[];
