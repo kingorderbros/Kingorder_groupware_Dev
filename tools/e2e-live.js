@@ -28,8 +28,8 @@ srv.listen(8795,async()=>{const br=await pp.launch({executablePath:'/Application
  ok(nav===0,'반영 대상이 아닌 값(아이디 기억 등)은 화면을 다시 그리지 않는다');
  // 동시 수정 알림 — 알림이 없던 표
  const toast=await E(()=>{window.dispatchEvent(new CustomEvent('kob-db-conflict',{detail:{table:'todos',id:'T1',mine:{title:'보고서 쓰기'},theirs:{title:'보고서 쓰기'}}}));
-   return [...document.querySelectorAll('div')].some(d=>/할 일 '보고서 쓰기' 은\(는\) 다른 사람이 먼저 고쳤습니다/.test(d.textContent));});
- ok(toast,'할 일 · 프로젝트 등 알림이 없던 표도 "다른 사람이 먼저 고쳤습니다" 를 띄운다');
+   return [...document.querySelectorAll('div')].some(d=>/할 일 '보고서 쓰기' 은\(는\) 다른 사용자가 먼저 수정했습니다/.test(d.textContent));});
+ ok(toast,'할 일 · 프로젝트 등 알림이 없던 표도 "다른 사용자가 먼저 수정했습니다" 를 띄운다');   // 12/7 시험 기준 맞춤: 문구 일괄 정리(10cff38)
  const dup=await E(()=>{const before=document.querySelectorAll('div.bg-orange-600').length;window.dispatchEvent(new CustomEvent('kob-db-conflict',{detail:{table:'schedules',id:'S1',mine:{title:'회의'},theirs:{title:'회의'}}}));return document.querySelectorAll('div.bg-orange-600').length-before;});
  ok(dup===1,'원래 알림이 있던 표(일정)는 두 번 뜨지 않는다 (추가 '+dup+')');
- console.log(out.join('\n'));console.log('errors',JSON.stringify(errs.slice(0,8)));await br.close();srv.close();});
+ console.log(out.join('\n'));console.log('errors',JSON.stringify(errs.slice(0,8)));const fail=out.filter(l=>l.includes('✗')).length+errs.length;console.log(fail?'실패 '+fail:'통과 '+out.length);await br.close();srv.close();process.exit(fail?1:0);});   // 12/7: 실패가 있어도 통과로 끝나던 것 고침

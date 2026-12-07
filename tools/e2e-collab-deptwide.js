@@ -1,5 +1,6 @@
 // 사용법: node tools/e2e-collab-deptwide.js .   (맥 크롬 헤드리스 · npm run check 에는 넣지 않음)
 // 2026-10-23 — 본부(부서) 전체로 보낸 협업요청은 1건이지만, 조회 범위가 '본인'인 팀원도 받은 요청에서 보고 처리할 수 있음
+// (12/7 시험 기준 맞춤: 11/6 부터 같은 부서 다른 담당자 건도 보이되 처리 단추 없음, 다른 부서 건은 안 보임)
 const http=require('http'),fs=require('fs'),path=require('path'),pp=require('puppeteer-core');const ROOT=process.argv[2]||'.';
 const srv=http.createServer((q,r)=>{let p=decodeURIComponent(q.url.split('?')[0]);if(p==='/')p='/index.html';if(p==='/config/app-config.js'){r.writeHead(200);return r.end("window.KOB_CONFIG={env:'dev',supabaseUrl:'',supabaseAnonKey:'',apiBase:''};");}
  if(p.startsWith('/api/')){r.writeHead(404);return r.end('{}');}
@@ -14,17 +15,21 @@ srv.listen(8816,async()=>{const br=await pp.launch({executablePath:'/Application
    r.scope=getCollabScopeFor('결제팀원','payment',currentUserLevel);
    collabRequests.push({id:'collab-e2e-dw',type:'collab',title:'결제본부전체요청',description:'',assignee:'영업요청자',assigneeUser:'',sourceDept:'sales',targetDept:'payment',status:'pending',ageDays:0});
    collabRequests.push({id:'collab-e2e-other',type:'collab',title:'다른담당자요청',description:'',assignee:'영업요청자',assigneeUser:'결제다른사람',sourceDept:'sales',targetDept:'payment',status:'pending',ageDays:0});
+   collabRequests.push({id:'collab-e2e-od',type:'collab',title:'다른부서요청',description:'',assignee:'영업요청자',assigneeUser:'',sourceDept:'sales',targetDept:'ops',status:'pending',ageDays:0});
    navigate('collab-center',document.getElementById('nav-collab-center'));
    const txt=document.getElementById('collab-received-list').innerText;
    r.seesDeptWide=txt.includes('결제본부전체요청');
-   r.notOthers=!txt.includes('다른담당자요청');
+   // 11/6 보완사항(1670cd4): 우리 부서로 온 요청은 담당자가 따로 있어도 부서원이 봄 · 처리 단추는 담당자만 / 다른 부서 요청은 안 보임
+   r.peerSeenNoAccept=txt.includes('다른담당자요청')&&![...document.querySelectorAll('#collab-received-list [onclick]')].some(el=>el.getAttribute('onclick')==='openCollabAcceptModal("collab-e2e-other")');
+   r.notOtherDept=!txt.includes('다른부서요청');
    r.canAccept=[...document.querySelectorAll('#collab-received-list [onclick]')].some(el=>el.getAttribute('onclick')==='openCollabAcceptModal("collab-e2e-dw")');
    r.kpi=parseInt(document.getElementById('collab-kpi-inbox-pending').textContent)>=1;
    collabRequests.splice(collabRequests.findIndex(x=>x.id==='collab-e2e-dw'),1);
    collabRequests.splice(collabRequests.findIndex(x=>x.id==='collab-e2e-other'),1);
+   collabRequests.splice(collabRequests.findIndex(x=>x.id==='collab-e2e-od'),1);
    return r;
  });
- const expect={scope:'self',seesDeptWide:true,notOthers:true,canAccept:true,kpi:true};
+ const expect={scope:'self',seesDeptWide:true,peerSeenNoAccept:true,notOtherDept:true,canAccept:true,kpi:true};
  const bad=Object.keys(expect).filter(k=>out[k]!==expect[k]);
  console.log(JSON.stringify(out));console.log(bad.length?'실패: '+bad.join(', '):'통과','· 오류',errs.length,JSON.stringify(errs.slice(0,5)));
  await br.close();srv.close();process.exit(bad.length||errs.length?1:0);});
