@@ -1,6 +1,6 @@
 // 사용법: node tools/e2e-ops-1023.js .   (맥 크롬 헤드리스 · npm run check 에는 넣지 않음)
 // 2026-10-23 보완사항(운영업무센터 · 장비설치) — 신규 등록 · 매장 수정 · 가맹점 목록 · 등록 전 확인 · 등록 후 수정 · 사업자번호 ·
-// 양도/양수/폐업 상태 · 전체 업무이력 · 설치업체(청호 · 자사 설치팀 · 공간티비) · 설치자(설치팀 + 외주) · 설치팀 내 담당자 이관
+// 양도/양수/폐업 상태 · 전체 업무이력(12/7 시험 기준 맞춤: 11/6 왼쪽 메뉴 이동 반영) · 설치업체(청호 · 자사 설치팀 · 공간티비) · 설치자(설치팀 + 외주) · 설치팀 내 담당자 이관
 const http=require('http'),fs=require('fs'),path=require('path'),pp=require('puppeteer-core');const ROOT=process.argv[2]||'.';
 const srv=http.createServer((q,r)=>{let p=decodeURIComponent(q.url.split('?')[0]);if(p==='/')p='/index.html';if(p==='/config/app-config.js'){r.writeHead(200);return r.end("window.KOB_CONFIG={env:'dev',supabaseUrl:'',supabaseAnonKey:'',apiBase:''};");}
  if(p.startsWith('/api/')){r.writeHead(404);return r.end('{}');}
@@ -14,7 +14,7 @@ srv.listen(8812,async()=>{const br=await pp.launch({executablePath:'/Application
    customers.push({id:'C-E2E-1',name:'시험폐업매장',businessNo:'123-45-67890',ceo:'김시험',phone:'010-0000-0000',kind:'direct',status:'폐업',channelType:'직영'});
    navigate('ops-work-center',document.getElementById('nav-ops-work-center'));
    const sec=document.getElementById('sec-ops-work-center').innerHTML;
-   r.buttons=['createWorkCenterCustomer','openWcShopList','openWcAllWorks'].every(f=>[...document.querySelectorAll('#sec-ops-work-center [onclick]')].some(el=>el.getAttribute('onclick').startsWith(f+'("ops")')));
+   r.buttons=['createWorkCenterCustomer','openWcShopList'].every(f=>[...document.querySelectorAll('#sec-ops-work-center [onclick]')].some(el=>el.getAttribute('onclick').startsWith(f+'("ops")')));
    // 가맹점 목록 → 고르기
    openWcShopList('ops');
    r.shopList=document.getElementById('wc-shop-body').innerText.includes('시험폐업매장');
@@ -43,7 +43,8 @@ srv.listen(8812,async()=>{const br=await pp.launch({executablePath:'/Application
    r.ownEdit=w.memo==='고친 내용'&&(w.fieldEdits||[]).some(x=>x.label==='상세 내용');
    // 전체 업무이력
    openWcAllWorks('ops');
-   r.allWorks=document.getElementById('wc-allworks-body').innerText.includes('W-E2E-1');
+   // 11/6(1670cd4) 전체 업무이력은 왼쪽 메뉴로 옮겨지고 목록 칸 id 가 업무센터별(wc-allworks-body-ops)로 바뀜 · 목록엔 번호 대신 매장 이름이 보임
+   {const ab=document.getElementById(wcAllWorksBodyId('ops'));r.allWorks=ab.innerHTML.includes('W-E2E-1')&&ab.innerText.includes('시험폐업매장');}
    document.getElementById('wc-allworks-modal').classList.add('hidden');
    // 설치업체 · 설치자
    r.vendors=INSTALL_VENDORS.join(',')==='자사 설치팀,청호,공간티비';

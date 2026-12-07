@@ -1,5 +1,5 @@
 // 사용법: node tools/e2e-case-detail.js .   (맥 크롬 헤드리스 · npm run check 에는 넣지 않음)
-// 2026-11-11 — 영업본부 현황 '미처리 상담' 카드 → 상담관리(미완료만) → 줄을 누르면 상담 상세 창
+// 2026-11-11 — 상담관리(미완료만) → 줄을 누르면 상담 상세 창 (12/7 시험 기준 맞춤: 11/24 카드가 '미처리 업무'로 바뀜)
 const http=require('http'),fs=require('fs'),path=require('path'),pp=require('puppeteer-core');const ROOT=process.argv[2]||'.';
 const srv=http.createServer((q,r)=>{let p=decodeURIComponent(q.url.split('?')[0]);if(p==='/')p='/index.html';if(p==='/config/app-config.js'){r.writeHead(200);return r.end("window.KOB_CONFIG={env:'dev',supabaseUrl:'',supabaseAnonKey:'',apiBase:''};");}
  if(p.startsWith('/api/')){r.writeHead(404);return r.end('{}');}
@@ -10,12 +10,12 @@ srv.listen(8869,async()=>{const br=await pp.launch({executablePath:'/Application
  const res=[];const ok=(n,c,d)=>res.push([n,!!c,d]);const wait=ms=>new Promise(r=>setTimeout(r,ms));
  await pg.evaluate(()=>{const cu=customers[0];cases.push({id:'CS-T1',receivedDate:ymd(new Date()),receiver:'정장훈',origin:'전화',customerId:cu?cu.id:'',type:'제품문의',replyMethod:'전화',description:'키오스크 화면이 멈춤\n재부팅해도 같음',responder:'',completed:false,responseContent:'',extraAction:'현장 방문 예정',decisionRequest:''},
    {id:'CS-T2',receivedDate:ymd(new Date()),receiver:'정장훈',origin:'이메일',customerId:'',type:'가격문의',description:'완료된 상담',responder:'김영업',responseDate:'2026-11-10 10:00',completed:true,responseContent:'견적 안내함'});renderCases();});
- await pg.click('#nav-sales > div');await wait(400);
- const card=await pg.evaluate(()=>{const c=[...document.querySelectorAll('#sec-sales [onclick*="sales-consulting"]')].find(x=>x.innerText.includes('미처리 상담'));return c?c.innerText.replace(/\s+/g,' '):null;});
- ok('영업 현황에 미처리 상담 카드',card,card);
- await pg.evaluate(()=>[...document.querySelectorAll('#sec-sales [onclick*="sales-consulting"]')].find(x=>x.innerText.includes('미처리 상담')).click());await wait(400);
+ // 11/24(7ac98ba, v1.1.40) 영업 현황 '미처리 상담' 카드가 '미처리 업무'(경영현황판 팝업)로 바뀜 → 상담관리 미완료 거르기로 바로 들어감
+ const card=await pg.evaluate(()=>{const c=document.querySelector('#sec-sales [onclick*="openSalesOpenWorks"]');return c?c.innerText.replace(/\s+/g,' '):null;});
+ ok('영업 현황에 미처리 업무 카드',card&&card.includes('미처리 업무'),card);
+ await pg.evaluate(()=>{navigate('sales-consulting',document.getElementById('nav-sales-work-center'));setCaseFilter('pending');});await wait(400);
  let s=await pg.evaluate(()=>({sec:!document.getElementById('sec-sales-consulting').classList.contains('hidden'),filter:caseFilterStatus,rows:[...document.querySelectorAll('#cases-table-body tr')].map(r=>r.innerText.replace(/\s+/g,' '))}));
- ok('카드 → 상담관리 · 미완료만',s.sec&&s.filter==='pending'&&s.rows.some(r=>r.includes('CS-T1'))&&!s.rows.some(r=>r.includes('CS-T2')),s);
+ ok('상담관리 · 미완료만',s.sec&&s.filter==='pending'&&s.rows.some(r=>r.includes('CS-T1'))&&!s.rows.some(r=>r.includes('CS-T2')),s);
  // 줄 누르기 (실제 마우스)
  const box=await pg.evaluate(()=>{const tr=[...document.querySelectorAll('#cases-table-body tr')].find(r=>r.innerText.includes('CS-T1'));tr.scrollIntoView({block:'center'});const td=tr.children[7].getBoundingClientRect();return [td.left+20,td.top+td.height/2];});
  await pg.mouse.click(box[0],box[1]);await wait(400);

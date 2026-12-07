@@ -66,6 +66,7 @@ srv.listen(8866,async()=>{const br=await pp.launch({executablePath:'/Application
    const y=ymd(new Date(Date.now()-86400000));
    salesProgSetDue(y);
    out.lateNeed=salesProgState(w()).lateNeed;out.lateDefault=(document.getElementById('sales-prog-kind')||{}).value;
+   w().receivedAt=ymd(new Date());   // 12/7 시험 기준 맞춤: 접수일을 11/10 으로 고정해 두면 14일이 지나 '장기 미처리'가 먼저 잡힘 → 오늘 접수로
    out.exec=(execCollectItems().find(i=>i.id==='S-T-1')||{});out.exec={due:out.exec.due,overdue:out.exec.overdue,issue:out.exec.issue};
    fill({kind:'delay',date:ymd(new Date()),time:'00:00',text:'고객 내부 결재 일정으로 1주 연기'});submitSalesProgress();
    out.lateAfter=salesProgState(w()).lateNeed;
