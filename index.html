@@ -28568,20 +28568,9 @@ const QUOTE_TEMPLATES = [
             if (key === 'sales') { renderSalesAllWorks(body); return; }
             const def = wcDef(key);
             const f = wcAllWorksFilter;
-            const q = String(f.q || '').trim().toLowerCase();
-            const qDigits = q.replace(/[\s-]/g, '');
             const isOpen = w => w.status !== 'done';
             const phoneOf = w => w.contact || (wcCustomer(key, w.customerId) || {}).phone || '';
-            // 처리가 끝나지 않은 건을 먼저, 그 안에서 최근 접수 순 — 건수가 많아도 미완료 건이 잘리지 않습니다 (보완사항 2026-11-06)
-            const all = def.works.slice().sort((a, b) => (isOpen(b) - isOpen(a))
-                || (`${b.receivedAt || ''} ${b.receivedTime || ''}`).localeCompare(`${a.receivedAt || ''} ${a.receivedTime || ''}`) || String(b.id).localeCompare(String(a.id)));
-            const list = all.filter(w => (!f.type || w.type === f.type)
-                && (!f.status || (f.status === 'open' ? isOpen(w) : w.status === f.status))
-                && (!f.from || String(w.receivedAt || '') >= f.from)
-                && (!f.to || (w.receivedAt && String(w.receivedAt) <= f.to))
-                && (!q || `${w.id} ${w.company || ''} ${w.title || ''} ${w.memo || ''} ${w.receiver || ''} ${w.assignee || ''} ${phoneOf(w)}`.toLowerCase().includes(q)
-                       || (/^\d+$/.test(qDigits) && String(phoneOf(w)).replace(/\D/g, '').includes(qDigits))));
-            wcAllWorksLastList[key] = list;   // 엑셀 다운로드는 화면과 같은 조건 · 같은 순서로 (500건 넘어도 전부)
+            const { all, list } = wcAllWorksOpsList(key);
             const stCls = { received: 'bg-amber-100 text-amber-700', assigned: 'bg-sky-100 text-sky-700', working: 'bg-blue-100 text-blue-700', hold: 'bg-yellow-100 text-yellow-700', done: 'bg-green-100 text-green-700' };
             const shown = list.slice(0, 500);
             const th = t => `<th class="p-2 text-left font-medium">${t}</th>`;
@@ -28603,7 +28592,25 @@ const QUOTE_TEMPLATES = [
         }
 
         // ---------- 운영본부 전체 업무이력 — 기간 빠른 선택 · 엑셀 다운로드 (다니엘님 2026-12-07) ----------
-        const wcAllWorksLastList = {};
+        // 운영 전체 업무이력 목록 — 화면 표와 엑셀 다운로드가 같은 조건(검색어 · 업무유형 · 상태 · 접수일 기간)으로 씁니다 (2026-12-07)
+        function wcAllWorksOpsList(key) {
+            const def = wcDef(key);
+            const f = wcAllWorksFilter;
+            const q = String(f.q || '').trim().toLowerCase();
+            const qDigits = q.replace(/[\s-]/g, '');
+            const isOpen = w => w.status !== 'done';
+            const phoneOf = w => w.contact || (wcCustomer(key, w.customerId) || {}).phone || '';
+            // 처리가 끝나지 않은 건을 먼저, 그 안에서 최근 접수 순 — 건수가 많아도 미완료 건이 잘리지 않습니다 (보완사항 2026-11-06)
+            const all = def.works.slice().sort((a, b) => (isOpen(b) - isOpen(a))
+                || (`${b.receivedAt || ''} ${b.receivedTime || ''}`).localeCompare(`${a.receivedAt || ''} ${a.receivedTime || ''}`) || String(b.id).localeCompare(String(a.id)));
+            const list = all.filter(w => (!f.type || w.type === f.type)
+                && (!f.status || (f.status === 'open' ? isOpen(w) : w.status === f.status))
+                && (!f.from || String(w.receivedAt || '') >= f.from)
+                && (!f.to || (w.receivedAt && String(w.receivedAt) <= f.to))
+                && (!q || `${w.id} ${w.company || ''} ${w.title || ''} ${w.memo || ''} ${w.receiver || ''} ${w.assignee || ''} ${phoneOf(w)}`.toLowerCase().includes(q)
+                       || (/^\d+$/.test(qDigits) && String(phoneOf(w)).replace(/\D/g, '').includes(qDigits))));
+            return { all, list };
+        }
         function wcAllWorksSetRange(key, kind) {
             const today = ymd(new Date());
             wcAllWorksFilter.from = kind === 'today' ? today : kind === 'month' ? today.slice(0, 8) + '01' : '';
@@ -28613,9 +28620,10 @@ const QUOTE_TEMPLATES = [
             renderWcAllWorks(key);
         }
         // 화면에 보이는 조건(검색어 · 업무유형 · 상태 · 접수일 기간) 그대로, 업무이력 칸(WC_HISTORY_COLS_OPS)에 담당자를 더해 내려받습니다.
+        // 화면은 500건까지만 보여도 엑셀은 전부 · 순서는 운영업무센터 업무이력 엑셀과 같이 접수일 최근순
         function downloadWcAllWorksXlsx(key) {
-            renderWcAllWorks(key);
-            const list = wcAllWorksLastList[key] || [];
+            const list = wcAllWorksOpsList(key).list.slice().sort((a, b) =>
+                (`${b.receivedAt || ''} ${b.receivedTime || ''}`).localeCompare(`${a.receivedAt || ''} ${a.receivedTime || ''}`) || String(b.id).localeCompare(String(a.id)));
             if (!list.length) { alert('조건에 맞는 업무가 없어 내려받을 내용이 없습니다.'); return; }
             const base = WC_HISTORY_COLS_OPS;
             const at = base.findIndex(c => c.label === '접수자') + 1;

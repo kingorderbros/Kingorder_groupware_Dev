@@ -40,7 +40,8 @@ srv.listen(8891,async()=>{const br=await pp.launch({executablePath:'/Application
  const v1=await pg.evaluate(()=>[document.getElementById('wc-allworks-from-ops').value,document.getElementById('wc-allworks-to-ops').value]);
  ok('[오늘] → 오늘 1건 · 칸에도 오늘',r.length===1&&r[0]==='기간시험D1'&&v1[0]===days.t&&v1[1]===days.t,{r,v1});
  await pg.evaluate(()=>[...document.querySelectorAll('#sec-ops-work-center button')].find(b=>b.textContent.trim()==='이번 달').click());r=await rows();
- ok('[이번 달] → 2건',r.length===2&&(days.first!==days.t||true),r);
+ const v1m=await pg.evaluate(()=>[document.getElementById('wc-allworks-from-ops').value,document.getElementById('wc-allworks-to-ops').value]);
+ ok('[이번 달] → 1일 ~ 오늘 · 1일 접수 건 포함',v1m[0]===days.first&&v1m[1]===days.t&&r.includes('기간시험D2')&&r.includes('기간시험D1')&&r.length===2,{r,v1m});
  // 엑셀: 화면 조건 그대로
  await pg.evaluate(()=>{const s=[...document.querySelectorAll('#sec-ops-work-center select')].find(x=>[...x.options].some(o=>o.value==='open'));s.value='done';s.dispatchEvent(new Event('change',{bubbles:true}));});
  r=await rows();
@@ -61,6 +62,13 @@ srv.listen(8891,async()=>{const br=await pp.launch({executablePath:'/Application
  await pg.click('#wc-allworks-xlsx-ops');x=await pg.evaluate(()=>window.__xl.slice(-1)[0]);
  ok('화면은 500건까지지만 엑셀은 605건 전부',x&&x.rows.length===2+605&&x.rows[0][0].includes('전체 기간'),x&&[x.rows.length,x.rows[0][0]]);
  ok('기간 없으면 파일 이름에 기간 없음',x&&/^운영업무센터_전체업무이력_\d{8}\.xlsx$/.test(x.name),x&&x.name);
+ // 엑셀 순서 = 접수일 최근순 (화면은 미완료 먼저)
+ x=await pg.evaluate(()=>window.__xl.slice(-1)[0]);
+ const firstIds=x.rows.slice(2,6).map(r=>r[1]);
+ ok('엑셀은 접수일 최근순(D1 오늘 → D2 → D3 → D4)',JSON.stringify(firstIds)===JSON.stringify(['D1','D2','D3','D4']),firstIds);
+ // 표가 화면에 없어도 현재 조건으로 계산
+ const off=await pg.evaluate(()=>{wcAllWorksFilter.q='기간시험D3';const n=window.__xl.length;navigate('dashboard-personal',document.getElementById('nav-dashboard-personal'));downloadWcAllWorksXlsx('ops');const x=window.__xl[n];wcAllWorksFilter.q='';navigate('ops-work-center',document.getElementById('nav-ops-allworks'));return x?x.rows.slice(2).map(r=>r[1]):null;});
+ ok('다른 화면에 있어도 지금 조건으로 내려받음',JSON.stringify(off)===JSON.stringify(['D3']),off);
  // 조건 0건이면 알림만
  const alertMsg=await pg.evaluate(()=>{let m='';const o=window.alert;window.alert=s=>m=s;wcAllWorksFilter.q='없는검색어zzz';renderWcAllWorks('ops');const n=window.__xl.length;downloadWcAllWorksXlsx('ops');window.alert=o;return {m,same:window.__xl.length===n};});
  ok('0건이면 내려받지 않고 안내',alertMsg.same&&alertMsg.m.includes('없어'),alertMsg);
