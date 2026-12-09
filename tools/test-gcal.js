@@ -346,6 +346,22 @@ const fakeStore = { storeValue: async () => USERS, calendars: async () => CALS }
         } finally { globalThis.fetch = origFetch; }
     }
 
+    console.log('\n[화면 맞추기 간격] 예약 실행이 1분마다 맞추므로 화면은 55초 안이면 건너뜀 (v1.1.81)');
+    {
+        const now = Date.parse('2026-12-09T10:00:00Z');
+        const at = sec => ({ last_sync_at: new Date(now - sec * 1000).toISOString() });
+        eq('간격 55초', G.BROWSER_SYNC_GAP_MS, 55000);
+        eq('10초 전에 맞췄으면 건너뜀', G.recentlySynced(at(10), G.BROWSER_SYNC_GAP_MS, now), true);
+        eq('30초 전(예전 20초 간격이면 다시 돌던 경우)도 건너뜀', G.recentlySynced(at(30), G.BROWSER_SYNC_GAP_MS, now), true);
+        eq('54초 전도 건너뜀', G.recentlySynced(at(54), G.BROWSER_SYNC_GAP_MS, now), true);
+        eq('56초 전이면(예약 실행이 멈춤) 화면이 맞춤', G.recentlySynced(at(56), G.BROWSER_SYNC_GAP_MS, now), false);
+        eq('기록이 없으면 맞춤', G.recentlySynced(null, G.BROWSER_SYNC_GAP_MS, now), false);
+        eq('관리자 [지금 맞추기](간격 0)는 늘 맞춤', G.recentlySynced(at(1), 0, now), false);
+        eq('시각이 깨졌으면 맞춤', G.recentlySynced({ last_sync_at: 'x' }, G.BROWSER_SYNC_GAP_MS, now), false);
+        const route = require('fs').readFileSync(require('path').join(__dirname, '../functions/api/[[route]].js'), 'utf8');
+        ok('화면 요청(/api/calendar/sync)이 이 간격을 씀 · force 는 0', /minGapMs: input\.force \? 0 : gcal\.BROWSER_SYNC_GAP_MS/.test(route));
+    }
+
     console.log(`\n=========== 통과 ${pass} · 실패 ${fail} ===========`);
     process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

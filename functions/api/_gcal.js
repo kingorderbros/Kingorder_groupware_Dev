@@ -600,6 +600,18 @@ export async function syncPull(env, store, ctx) {
     return out;
 }
 
+// 화면(브라우저)이 부를 때 건너뛰는 간격 (v1.1.81) — 서버 예약 실행이 1분마다 맞추므로, 그 사이에 화면이 또 맞추지 않게 55초.
+// 예전 20초일 때는 일정 화면을 연 사람마다 1분마다 47개 캘린더를 다시 물어 예약 실행과 겹쳐 돌았음
+// (12/9 운영: 화면 요청 하루 40건 · 조회 90% 6.7초, 하루 최대 1회 20.9초 중 구글 조회 19.4초).
+// 예약 실행이 멈추면 55초 뒤부터는 화면이 대신 맞춥니다. 관리자 [지금 맞추기](force)는 기다리지 않습니다.
+export const BROWSER_SYNC_GAP_MS = 55000;
+// 마지막 맞추기 시작(__push 의 last_sync_at)이 gapMs 안이면 true
+export function recentlySynced(mark, gapMs, now = Date.now()) {
+    if (!gapMs || !mark || !mark.last_sync_at) return false;
+    const t = new Date(mark.last_sync_at).getTime();
+    return Number.isFinite(t) && now - t >= 0 && now - t < gapMs;
+}
+
 // 둘 다 — 보내고 나서 받아옵니다.
 // 부르는 곳이 셋입니다: 1분마다 도는 예약 실행 · 일정 화면을 보고 있는 브라우저 · 관리자의 [지금 맞추기].
 // 여럿이 동시에 불러도 구글을 들볶지 않도록, 방금 돌았으면 건너뜁니다(minGapMs).
@@ -611,9 +623,7 @@ export async function syncBoth(env, opts) {
     const gap = (opts && opts.minGapMs) || 0;
     if (gap) {
         const mark = await store.syncState('__push');
-        if (mark && mark.last_sync_at && Date.now() - new Date(mark.last_sync_at).getTime() < gap) {
-            return { ok: true, skipped: '방금 동기화되었습니다.' };
-        }
+        if (recentlySynced(mark, gap)) return { ok: true, skipped: '방금 동기화되었습니다.' };
     }
     const t0 = Date.now();
     const ctx = await buildContext(env, store);
