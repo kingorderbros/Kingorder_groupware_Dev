@@ -38,6 +38,8 @@
         catch (e) { return ''; }
     })();
     let authed = false;               // Supabase 로그인 세션이 있는지
+    let ended = false;                // 쓰던 중에 로그인이 끝나 다시 로그인을 기다리는 중 (js/kob-session.js · 2026-12-11)
+    let lastUid = '';                 // 마지막으로 로그인해 있던 사람 — 다시 로그인한 사람이 같은지 봅니다
 
     // ---------- 사용 중 속도 기록 (2026-11-27, v1.1.50 · SQL 20261127_jh_speed_log.sql) ----------
     // 그룹웨어 DB(Supabase) · 그룹웨어 서버(/api/*) 조회마다 걸린 시간을 재서, 10분마다 요약(건수 · 중간값 · 느린 조회 5개)을
@@ -98,8 +100,26 @@
     if (typeof setInterval === 'function') setInterval(sendSpeed, 600000);
     if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendSpeed(); });
     window.kobSpeed = { send: () => { speed.sent = 0; sendSpeed(); }, peek: () => ({ n: speed.list.length, boot: speed.boot, steps: speed.steps }) };   // 시험 · 확인용
+    // 다른 탭에서 방금 로그아웃을 눌렀는지 (js/kob-auth.js signOut)
+    function loggedOutNow() { return Date.now() - Number(ls.get('kob.logoutAt') || 0) < 15000; }
+    // 다시 로그인한 뒤 — 못 보낸 저장을 먼저 보내고, 그동안 다른 사람이 바꾼 내용을 받습니다
+    async function resumeSaves() {
+        try { await flush(); } catch (e) { /* 실패하면 3초 뒤 다시 */ }
+        try {
+            const { data } = await client.from('app_store').select('key,value');
+            (data || []).forEach(r => {
+                if (pending.has(r.key) || sending.has(r.key)) return;
+                const v = toStr(r.value), oldValue = cache.get(r.key) ?? null;
+                synced.set(r.key, v);
+                if (oldValue === v) return;
+                cache.set(r.key, v);
+                try { window.dispatchEvent(new StorageEvent('storage', { key: r.key, oldValue, newValue: v, storageArea: window.localStorage })); } catch (e) { /* 새로고침으로 */ }
+            });
+        } catch (e) { console.warn('[kob-store] 다시 로그인한 뒤 새 내용을 받지 못했습니다', e); }
+        if (window.kobDb && window.kobDb.resume) window.kobDb.resume();
+    }
     let warnedAnon = false;
-    function canPush(k) { return authed; }
+    function canPush(k) { return authed || ended; }   // 로그인이 끝난 동안 쓴 것도 모아 두었다가 다시 로그인하면 보냅니다
     function holdAnon(k) {
         if (!warnedAnon) { warnedAnon = true; console.info('[kob-store] 로그인 전이라 서버에 저장하지 않습니다 (이 화면에만 반영):', k); }
     }
@@ -223,14 +243,16 @@
         try { window.dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue: back, storageArea: window.localStorage })); } catch (e) { /* 새로고침으로 */ }
     }
     let flushing = false;
+    const sending = new Set();        // 지금 보내고 있는 키
     async function flush() {
         flushTimer = null;
-        if (!client || !pending.size) return;
+        if (!client || !pending.size || ended) return;
         if (flushing) { scheduleFlush(); return; }             // 앞 저장이 끝난 뒤에 (같은 키를 겹쳐 보내지 않게)
         // 보내는 순간에도 한 번 더 — 그사이 로그아웃했으면 보내지 않습니다
         const batch = Array.from(pending.entries()).filter(([k]) => canPush(k)); pending.clear();
         if (!batch.length) return;
         flushing = true;
+        batch.forEach(([k]) => sending.add(k));
         const dels = batch.filter(([, v]) => v === null).map(([key]) => key);
         try {
             const plain = [];
@@ -255,6 +277,7 @@
                     }
                 }
                 const { error: e2 } = await client.from('app_store').upsert([{ key, value: safeJson(out), updated_at: new Date().toISOString() }], { onConflict: 'key' });
+                if (e2 && ended) throw e2;                                    // 보내는 사이 로그인이 끝남 — 되돌리지 않고 남겨 둠
                 if (e2 && isDenied(e2)) { denyKey(key, e2); continue; }      // 권한 없는 저장 — 되돌리고 다시 보내지 않음 (schema-v8)
                 if (e2) throw e2;
                 synced.set(key, out);
@@ -267,10 +290,12 @@
             }
             if (plain.length) {
                 const { error } = await client.from('app_store').upsert(plain, { onConflict: 'key' });
+                if (error && ended) throw error;
                 if (error && isDenied(error)) {
                     // 함께 보낸 것 중 하나가 막혔습니다 — 하나씩 다시 보내 막힌 것만 되돌립니다
                     for (const r of plain) {
                         const { error: e3 } = await client.from('app_store').upsert([r], { onConflict: 'key' });
+                        if (e3 && ended) throw e3;
                         if (e3 && isDenied(e3)) denyKey(r.key, e3);
                         else if (e3) throw e3;
                         else synced.set(r.key, toStr(r.value));
@@ -282,6 +307,7 @@
             }
             if (dels.length) {
                 const { error } = await client.from('app_store').delete().in('key', dels);
+                if (ended) throw error || new Error('로그인이 끝났습니다.');       // 권한 없이 지우면 오류 없이 0건이 됩니다
                 if (error && isDenied(error)) dels.forEach(k => denyKey(k, error));
                 else { if (error) throw error; dels.forEach(k => synced.delete(k)); }
             }
@@ -293,6 +319,7 @@
             setTimeout(scheduleFlush, 3000);
         } finally {
             flushing = false;
+            sending.clear();
         }
     }
     // 문자열 값은 jsonb 에 담기 위해 JSON 으로 해석해 보고, 아니면 문자열 그대로
@@ -318,7 +345,8 @@
         getItem(k) {
             if (mode === 'local' || isLocalOnly(k)) return ls.get(k);
             const v = cache.has(k) ? cache.get(k) : null;
-            if (v !== null) seen.set(k, v);
+            // 아직 못 보낸 내 값을 다시 읽은 것은 기준으로 삼지 않습니다 — 기준이 내 값이 되면 '바꾼 게 없다' 로 보고 서버의 옛 값으로 되돌아갔습니다 (2026-12-11)
+            if (v !== null && !pending.has(k) && !sending.has(k)) seen.set(k, v);
             return v;
         },
         setItem(k, v) {
@@ -341,6 +369,7 @@
             pending.set(k, null); scheduleFlush();
         },
         get mode() { return mode; },
+        get sessionEnded() { return ended; },
         get authed() { return mode === 'supabase' ? authed : (mode === 'partner' ? !!pcSession : true); },
         // 모아 둔 쓰기를 지금 보냅니다 — 로그아웃 직전에 부릅니다 (2026-09-28)
         flush() { if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; } return flush(); }
@@ -537,11 +566,29 @@
                 client = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
                 window.kobSupabase = client;              // 로그인(js/kob-auth.js)이 같은 클라이언트를 씁니다
                 // 남아 있는 로그인 세션이 있으면 그 권한으로 읽습니다 (없으면 anon)
-                try { const { data: sd } = await client.auth.getSession(); authed = !!(sd && sd.session); } catch (e) { authed = false; }
+                try { const { data: sd } = await client.auth.getSession(); authed = !!(sd && sd.session); lastUid = (authed && sd.session.user && sd.session.user.id) || ''; if (authed && window.kobSession) window.kobSession.note(sd.session); } catch (e) { authed = false; }
                 try {
                     client.auth.onAuthStateChange((event, session) => {
                         const was = authed;
-                        authed = !!(session && session.access_token);
+                        const now = !!(session && session.access_token);
+                        const uid = (now && session.user && session.user.id) || '';
+                        if (ended) {
+                            if (!now) return;
+                            if (lastUid && uid !== lastUid) { pending.clear(); window.__kobLeaving = true; window.location.reload(); return; }   // 다른 사람 — 처음부터
+                            ended = false; authed = true; setStatus('ok');
+                            if (window.kobSession) { window.kobSession.note(session); window.kobSession.back(); }
+                            setTimeout(resumeSaves, 0);      // 로그인 처리 중에 조회하면 서로 기다릴 수 있어 끝난 뒤에
+                            return;
+                        }
+                        authed = now;
+                        if (now) { lastUid = uid; if (window.kobSession) window.kobSession.note(session); }
+                        // 쓰던 중에 로그인 기간이 끝남 — 쓰던 내용을 두고 비밀번호만 다시 받습니다 (직접 로그아웃한 경우는 아래로)
+                        if (was && !now && lastUid && !window.__kobLoggingOut && !loggedOutNow() && window.kobSession) {
+                            ended = true;
+                            setStatus('error', '로그인 세션 만료');
+                            setTimeout(() => window.kobSession.ended(), 0);
+                            return;
+                        }
                         if (!authed) pending.clear();     // 로그아웃 — 보내지 못한 것도 버립니다 (다음 사람 이름으로 나가지 않게)
                         // 이 화면에서 누른 로그아웃이 아닌데 로그인이 끊겼으면(다른 탭 · 기기에서 로그아웃, 만료)
                         // 조용히 저장이 멈추지 않도록 알리고 로그인 화면으로 보냅니다 (2026-09-28 검토)

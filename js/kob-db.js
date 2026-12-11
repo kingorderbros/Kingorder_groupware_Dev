@@ -178,6 +178,7 @@
             (data || []).forEach(r => rows.push(r));
             if (!data || data.length < PAGE) break;
         }
+        if (sessionEnded()) return m.size;                // 로그인이 끝난 동안 받은 빈 결과로 화면 자료를 지우지 않음
         m.clear();
         rows.forEach(r => m.set(r.id, { data: withId(r.data, r.id), rev: r.rev || 1 }));
         loaded.add(t);
@@ -247,7 +248,9 @@
 
         if (mode !== 'supabase') { lsWrite(t); return; }
 
+        const keep = () => failed.set(t + ':' + id, { table: t, id, kind: isNew ? 'insert' : 'update' });   // 다시 로그인하면 보냄
         for (let i = 0; ; i++) {
+            if (sessionEnded()) { keep(); return; }
             try {
                 if (isNew) {
                     const { data, error } = await client
@@ -260,6 +263,7 @@
                         .eq('id', id).eq('rev', e.rev).select('rev');
                     if (error) throw error;
                     if (!data || !data.length) {          // 판이 달라 거절 — 남이 먼저 고쳤습니다
+                        if (sessionEnded() || !(await hasSession())) { keep(); return; }   // 로그인이 끝나 0건인 것 — 남이 고친 게 아님
                         const cur = await client.from(t).select('data,rev').eq('id', id).maybeSingle();
                         const mine = e.data;
                         if (cur.data) {
@@ -303,9 +307,11 @@
     async function pushDelete(t, id) {
         if (mode !== 'supabase') { lsWrite(t); return; }
         for (let i = 0; ; i++) {
+            if (sessionEnded()) { failed.set(t + ':' + id, { table: t, id, kind: 'delete' }); return; }
             try {
                 const { error } = await client.from(t).delete().eq('id', id);
                 if (error) throw error;
+                if (sessionEnded()) continue;             // 보내는 사이 로그인이 끝남 — 오류 없이 0건이었을 수 있음
                 failed.delete(t + ':' + id);
                 return;
             } catch (err) {
@@ -315,6 +321,14 @@
                 return;
             }
         }
+    }
+
+    // 쓰던 중에 로그인이 끝나 다시 로그인을 기다리는 중인지 (js/kob-session.js)
+    //   이때 보내면 오류 없이 0건이 되어 '남이 지웠다' 로 잘못 알고 화면 자료를 지웁니다 → 보내지 않고 모아 둡니다
+    function sessionEnded() { return !!(window.kobStorage && window.kobStorage.sessionEnded); }
+    async function hasSession() {
+        if (!client.auth || !client.auth.getSession) return true;
+        try { const { data, error } = await client.auth.getSession(); return !!(error || (data && data.session)); } catch (e) { return true; }
     }
 
     // ---------- 로그인 상태에 맞춰 다시 받아 오기 ----------
@@ -333,6 +347,7 @@
         try {
             client.auth.onAuthStateChange((event, session) => {
                 const on = !!(session && session.access_token);
+                if (!on && sessionEnded()) return;          // 쓰던 중에 로그인이 끝남 — 쓰던 내용을 지우지 않고 다시 로그인을 기다립니다 (2026-12-11)
                 if (on === authed) return;
                 authed = on;
                 if (on) {
@@ -460,8 +475,12 @@
         /** 모든 표를 다시 받아 오기 (로그인 직후에는 저절로 불립니다) */
         reload() { return reloadAll('reload'); },
 
+        /** 다시 로그인한 뒤 — 못 보낸 것을 먼저 보내고 다시 받습니다 */
+        async resume() { await window.kobDb.retry(); if (!failed.size) await reloadAll('resume'); },
+
         /** 못 보낸 것 다시 보내기 */
         async retry() {
+            if (sessionEnded()) return failed.size;
             const list = Array.from(failed.values());
             failed.clear();
             for (const f of list) {

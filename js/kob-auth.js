@@ -180,6 +180,7 @@
         // 이 기기만 로그아웃합니다(scope local) — 기본값(global)은 폰 · 다른 PC 의 로그인까지 모두 끊습니다 (2026-09-28 검토)
         async signOut() {
             window.__kobLoggingOut = true;
+            try { window.localStorage.setItem('kob.logoutAt', String(Date.now())); } catch (e) { /* 저장 막힘 */ }   // 다른 탭도 '직접 로그아웃' 으로 알게
             // 첨부파일용 쿠키도 지웁니다 — 같이 쓰는 PC 에서 다음 사람이 파일을 열지 못하게 (2026-09-29 검토)
             try { await fetch(((window.KOB_CONFIG || {}).apiBase || '') + '/api/files/logout', { method: 'POST', credentials: 'same-origin' }); } catch (e) { /* 서버가 없어도 로그아웃은 됩니다 */ }
             try { await client().auth.signOut({ scope: 'local' }); } catch (e) { /* 이미 끝난 세션 */ }

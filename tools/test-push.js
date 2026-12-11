@@ -242,6 +242,16 @@ async function decrypt(b, body) {
     rs = await call('me@k.co', 'POST', '/api/push/schedule-new', { id: 'S3', offset: 40, viewers: ['u4'] });
     ok(rs.j.sent === 5 && rs.j.next === undefined, '이어서 나머지 5대 · 끝');
 
+    // 로그인 번호 (2026-12-11) — 로그인이 끝난 기기를 서버가 정리하게
+    const SID = '11111111-2222-4333-8444-555555555555', jwt = (o) => 'Bearer x.' + Buffer.from(JSON.stringify(o)).toString('base64url') + '.y';
+    ok(P.sidOf(jwt({ session_id: SID, name: '한글' })) === SID && P.sidOf(jwt({ session_id: '이상' })) === '' && P.sidOf('') === '' && P.sidOf('Bearer 엉터리') === '', '토큰에서 로그인 번호 읽기 · 이상하면 빈 값');
+    ok(P.addSub(null, sub1, 'PC', null, 'groupware', SID).subs[0].sid === SID && !('sid' in P.addSub(null, sub1, 'PC').subs[0]), '등록에 로그인 번호를 남김 (없으면 안 남김)');
+    const E = { SUPABASE_URL: 'https://x.supabase.co/', SUPABASE_SERVICE_ROLE_KEY: 'k' }; let asked = '';
+    const pf = (st, b) => async (u) => { asked = u; return new Response(JSON.stringify(b), { status: st }); };
+    ok((await P.pruneEnded(E, pf(200, { chat: 1, groupware: 2 }))).chat === 1 && asked === 'https://x.supabase.co/rest/v1/rpc/kob_push_prune', '정리 부르기');
+    ok((await P.pruneEnded(E, pf(404, {}))) === null, 'SQL 실행 전이면 조용히 넘어감');
+    let threw = false; try { await P.pruneEnded(E, pf(500, {})); } catch (e) { threw = true; } ok(threw, '서버 오류는 알림');
+
     console.log(`\n=========== 통과 ${pass} · 실패 ${fail} ===========`);
     process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
