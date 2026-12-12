@@ -23,6 +23,8 @@ begin
     return new;
 end $$;
 drop trigger if exists push_device_session on chat.push_devices;
+-- 'update of user_id' 는 값이 같아도 user_id 를 다시 쓰면 돕니다 — 챗은 앱을 열 때마다 push_register(on conflict ... set user_id = ...)로
+-- 다시 쓰므로, 같은 사람이 다시 로그인해 열면 새 로그인 번호로 바뀝니다 (tools/test-session-push.mjs 에서 확인). push_viewing 같은 다른 칸 갱신에는 돌지 않습니다.
 create trigger push_device_session before insert or update of user_id on chat.push_devices
     for each row execute function chat.push_device_session();
 
