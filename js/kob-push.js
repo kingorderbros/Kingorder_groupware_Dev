@@ -92,6 +92,37 @@
         let sub = await r.pushManager.getSubscription();
         if (!sub) sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(k) });
         await api('POST', '/api/push/subscribe', { subscription: sub.toJSON(), device: deviceName(), app: appName() });
+        await remember();
+        return true;
+    }
+    // ---------- 로그인이 끝난 기기 (2026-12-11) ----------
+    // 알림을 켠 사람(이메일)을 이 기기에 적어 둡니다 — 로그아웃 · 기간 만료로 등록이 풀려도 같은 사람이 다시 로그인하면 알아서 다시 켭니다.
+    // '이 기기에서 그만 받기' 를 누르면 지웁니다.
+    const WANT_KEY = 'gwPushWanted.v1', SID_KEY = 'gwPushSid.v1';
+    const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+    const lsSet = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* 저장 막힘 */ } };
+    async function session() { try { const { data } = await window.kobSupabase.auth.getSession(); return (data && data.session) || null; } catch (e) { return null; } }
+    const emailOf = (s) => String((s && s.user && s.user.email) || '').toLowerCase();
+    const sidOf = (s) => String((s && window.kobSession && window.kobSession.claimsOf(s.access_token).session_id) || '');
+    async function remember() { const s = await session(); if (!s) return; lsSet(WANT_KEY, emailOf(s)); lsSet(SID_KEY, sidOf(s)); }
+    // 로그인이 끝남 — 로그인 없이도 되는 일(이 브라우저의 구독 풀기)만. 서버 기록은 다음 발송 때 없는 기기로 정리됩니다.
+    async function forget() {
+        if (!supported() || Notification.permission !== 'granted') return;
+        const sub = await currentSub();
+        if (sub) { try { await sub.unsubscribe(); } catch (e) { /* 이미 풀림 */ } }
+        lsSet(SID_KEY, '');
+    }
+    // 로그인함 — ① 전에 켜 둔 같은 사람이면 다시 켜기 ② 켜져 있으면 서버에 이번 로그인을 알림 (로그인이 끝나면 서버가 이 기기를 정리하게)
+    async function onLogin() {
+        if (!supported() || Notification.permission !== 'granted') return false;
+        const s = await session(); if (!s) return false;
+        const sub = await currentSub();
+        if (!sub) { if (lsGet(WANT_KEY) !== emailOf(s)) return false; await enable(); return true; }
+        if (sidOf(s) && lsGet(SID_KEY) === sidOf(s)) return false;
+        const st = await api('GET', '/api/push/status?endpoint=' + encodeURIComponent(sub.endpoint));
+        if (!st.thisDevice) return false;                        // 앞사람이 켜 둔 기기 — 묻지 않고 바꾸지 않음
+        await api('POST', '/api/push/subscribe', { subscription: sub.toJSON(), device: deviceName(), app: appName() });
+        await remember();
         return true;
     }
     // 이미 켜 둔 기기에서 다른 앱(그룹웨어 ↔ 킹오더일정)으로 열었을 때 — 묻지 않고 이 앱 표시만 더합니다
@@ -116,7 +147,10 @@
         }
         return sent;
     }
-    async function disable() {
+    // stop: 본인이 '그만 받기' 를 누름 → 다시 로그인해도 켜지 않음 (로그아웃은 stop 없이)
+    async function disable(stop) {
+        if (stop) lsSet(WANT_KEY, '');
+        lsSet(SID_KEY, '');
         const sub = await currentSub();
         if (!sub) return true;
         const endpoint = sub.endpoint;
@@ -135,5 +169,5 @@
             .catch(e => console.warn('[푸시] 보내지 못했습니다', e && e.message));
     }
 
-    window.kobPush = { remote, supported, isIos, standalone, state, enable, disable, status, setPrefs, send, scheduleNew, touchApp, appName };
+    window.kobPush = { remote, supported, isIos, standalone, state, enable, disable, status, setPrefs, send, scheduleNew, touchApp, appName, forget, onLogin };
 })();

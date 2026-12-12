@@ -591,7 +591,7 @@ export async function onRequest(context) {
                 for (const r of await store.storeLike(push.PREFIX)) {
                     if (r.key !== myKey && push.hasSub(r.value, ep)) await store.setStore(r.key, push.removeSub(r.value, ep));
                 }
-                await store.setStore(myKey, push.addSub(await loadMine(), input.subscription, input.device, null, str(input.app)));
+                await store.setStore(myKey, push.addSub(await loadMine(), input.subscription, input.device, null, str(input.app), push.sidOf(request.headers.get('Authorization'))));
                 return json(200, { ok: true });
             }
             if (path === '/api/push/unsubscribe' && method === 'POST') {

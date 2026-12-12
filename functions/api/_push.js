@@ -89,7 +89,8 @@ export function normRec(v) { return { subs: arr(v && v.subs), prefs: (v && v.pre
 // app: 'groupware' | 'calendar' (킹오더일정 · 2026-11-12) — 어느 홈 화면 앱에서 켰는지.
 //   안드로이드는 두 앱이 구독 하나를 같이 쓰므로, 같은 endpoint 를 다른 앱이 다시 켜면 apps 에 합칩니다.
 export const APPS = ['groupware', 'calendar'];
-export function addSub(rec, sub, device, now, app) {
+// sid: 등록할 때의 로그인 번호 — 그 로그인이 끝나면 서버가 이 기기를 뺍니다 (2026-12-11 · SQL 20261211_jh_session_push.sql)
+export function addSub(rec, sub, device, now, app, sid) {
     const r = normRec(rec);
     const old = r.subs.find(x => x.endpoint === sub.endpoint);
     // 예전 구독(표시 없음)은 그룹웨어에서 켠 것 — 킹오더일정이 다시 켜도 그룹웨어 알림이 끊기지 않게 남깁니다
@@ -97,6 +98,7 @@ export function addSub(rec, sub, device, now, app) {
     if (APPS.includes(app) && !apps.includes(app)) apps.push(app);
     const entry = { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, device: s(device).slice(0, 80), at: now || new Date().toISOString() };
     if (apps.length) entry.apps = apps;
+    if (sid) entry.sid = sid;
     r.subs = r.subs.filter(x => x.endpoint !== sub.endpoint).concat([entry]).slice(-MAX_SUBS);
     return r;
 }
@@ -111,6 +113,23 @@ export function pickSubsFor(rec, category) {
     const list = tagged.length ? tagged : subs;
     const seen = new Set();
     return list.filter(x => { if (!x || seen.has(x.endpoint)) return false; seen.add(x.endpoint); return true; });
+}
+// 로그인 토큰 속 로그인 번호(session_id) — 토큰이 진짜인지는 먼저 확인한 뒤에 씁니다 (requireStaff)
+export function sidOf(auth) {
+    try {
+        const sid = s(JSON.parse(new TextDecoder().decode(unb64u(s(auth).replace(/^Bearer\s+/i, '').split('.')[1]))).session_id);
+        return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sid) ? sid.toLowerCase() : '';
+    } catch (e) { return ''; }
+}
+// 로그인이 끝난 기기의 알림 등록 정리 — 그룹웨어 · 킹오더일정 · 킹오더챗 (worker.js 가 10분마다)
+export async function pruneEnded(env, fetchFn = fetch) {
+    const key = s(env.SUPABASE_SERVICE_ROLE_KEY);
+    const r = await fetchFn(s(env.SUPABASE_URL).replace(/\/+$/, '') + '/rest/v1/rpc/kob_push_prune', {
+        method: 'POST', headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: '{}',
+    });
+    if (r.status === 404) return null;                // SQL 실행 전
+    if (!r.ok) throw new Error('알림 기기 정리 실패 (' + r.status + ')');
+    return r.json();
 }
 export function removeSub(rec, endpoint) { const r = normRec(rec); r.subs = r.subs.filter(x => x.endpoint !== endpoint); return r; }
 export function hasSub(rec, endpoint) { return normRec(rec).subs.some(x => x.endpoint === endpoint); }

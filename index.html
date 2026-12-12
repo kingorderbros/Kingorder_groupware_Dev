@@ -70,7 +70,7 @@
     <script src="config/app-config.js"></script>
     <!-- 화면 버전 (2026-11-16) — 배포할 때마다 올립니다. 개발 · 운영 화면 아래에 "그룹웨어 v1.1.0 · 운영" 처럼 보입니다.
          groupware = 그룹웨어 화면 · calendar = 킹오더일정(?mode=calendar) -->
-    <script>window.KOB_VERSION = { groupware: '1.1.84', calendar: '1.0.13', date: '2026-12-11' };</script>
+    <script>window.KOB_VERSION = { groupware: '1.1.85', calendar: '1.0.14', date: '2026-12-11' };</script>
     <script>
         (function () {
             // manifest 는 **여기서 만들어 답니다.** (2026-09-05 고침)
@@ -10805,6 +10805,7 @@ const QUOTE_TEMPLATES = [
     <!-- 개발환경 — 설정 · 저장소 부트스트랩. 저장소(Supabase 또는 로컬)를 먼저 불러온 뒤 아래 본체를 실행합니다.
          설정(config/app-config.js)은 홈 화면 이름에 env 를 써야 해서 <head> 맨 앞에서 읽습니다 (2026-10-12). -->
     <script src="js/kob-auth.js"></script>
+    <script src="js/kob-session.js"></script>
     <script src="js/kob-db.js"></script>
     <script src="js/kob-store.js"></script>
     <script src="js/kob-files.js"></script>
@@ -11114,7 +11115,7 @@ const QUOTE_TEMPLATES = [
             window.addEventListener('online', again);
             setInterval(again, 20000);
             window.addEventListener('beforeunload', (e) => {
-                if (window.kobDb && kobDb.pending > 0) { e.preventDefault(); e.returnValue = ''; }
+                if (window.kobDb && kobDb.pending > 0 && !window.__kobLeaving) { e.preventDefault(); e.returnValue = ''; }
             });
         })();
         function showAppToast(text, tone) {
@@ -12592,6 +12593,7 @@ const QUOTE_TEMPLATES = [
                 if (acct && acct.id) kobPresence.start({ id: acct.id });
             }
             renderPresenceUi();
+            if (window.kobPush && kobPush.onLogin) kobPush.onLogin().catch(() => {});   // 다시 로그인한 기기의 알림 다시 켜기 (2026-12-11)
             setTimeout(() => maybeAskPush(), 2500);        // 폰 · PC 알림 켜기 안내 (2026-09-29)
             if (window.kobReads) { kobReads.setMe({ email: currentUserEmail, name: currentUserName }); kobReads.load().catch(() => { }); }   // 일정 확인 기록 (2026-11-12)
             if (isCalendarMode()) {
@@ -12745,6 +12747,14 @@ const QUOTE_TEMPLATES = [
             enterApp(user);
         }
 
+        // 로그인이 끝난 기기로 알림이 가지 않게 — 로그인 기록이 정말 없을 때만 (인터넷이 잠깐 끊긴 것이면 기록이 남아 있음 · 2026-12-11)
+        function gwForgetPushIfSignedOut() {
+            try {
+                if (kobStorage.mode !== 'supabase' || !window.kobPush || !kobPush.forget) return;
+                for (let i = 0; i < localStorage.length; i++) if (/^sb-.+-auth-token$/.test(localStorage.key(i) || '')) return;
+                kobPush.forget().catch(() => {});
+            } catch (e) { /* 무시 */ }
+        }
         // 화면이 뜰 때 — ① 재설정 메일의 링크로 들어왔으면 새 비밀번호 창, ② 로그인이 남아 있으면 바로 들어가기,
         //                ③ 계정이 하나도 없으면 처음 설정 안내
         (async function initAuthScreen() {
@@ -12765,6 +12775,7 @@ const QUOTE_TEMPLATES = [
                     if (sess) { await enterFromSession(sess); endBootSplash(); return; }
                 }
                 endBootSplash();                       // 로그인이 필요합니다 — 로그인 화면을 보여 줍니다
+                gwForgetPushIfSignedOut();
                 const st = await kobAuth.status();
                 const box = document.getElementById('login-bootstrap');
                 if (box) box.classList.toggle('hidden', !st.empty);
@@ -13622,7 +13633,7 @@ const QUOTE_TEMPLATES = [
         }
         async function myPushDisable() {
             if (!confirm('이 기기의 알림 수신을 해제하시겠습니까?')) return;
-            await kobPush.disable();
+            await kobPush.disable(true);
             renderMyPushBox();
         }
         async function myPushPref(id, on) {
@@ -70046,7 +70057,7 @@ ${gwZipBtnHtml(r.items.filter(it => it.fileUrl).map(it => ({ name: `${it.name ||
                 const back = document.getElementById('m-back-btn');
                 if (back) { back.textContent = '로그아웃'; back.setAttribute('onclick', 'mobileLogout()'); }
                 const sess = await kobAuth.session();
-                if (!sess) { document.getElementById('m-auth').classList.remove('hidden'); endBootSplash(); return; }
+                if (!sess) { document.getElementById('m-auth').classList.remove('hidden'); endBootSplash(); gwForgetPushIfSignedOut(); return; }
                 const me = localUsers.find(u => String(u.email || '').toLowerCase() === sess.email);
                 const msg = document.getElementById('m-auth-msg');
                 if (!me) {
@@ -70326,6 +70337,7 @@ ${gwZipBtnHtml(r.items.filter(it => it.fileUrl).map(it => ({ name: `${it.name ||
         }
         async function mobileLogout() {
             if (!confirm('로그아웃하시겠습니까?')) return;
+            try { if (window.kobPush) await Promise.race([kobPush.disable(), new Promise(r => setTimeout(r, 3000))]); } catch (e) { /* 그래도 로그아웃 */ }   // 이 기기 알림도 해제 (2026-12-11)
             await kobAuth.signOut();
             location.reload();
         }

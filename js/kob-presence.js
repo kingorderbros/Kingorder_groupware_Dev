@@ -37,6 +37,38 @@
     }
     function seen() { write({ lastSeen: nowIso() }); }
 
+    function openChannel() {
+        const c = window.kobSupabase;
+        if (!c || !c.channel || !me) return;
+        try {
+            const mine = ch = c.channel('gw-presence', { config: { presence: { key: me.id } } });
+            ch.on('presence', { event: 'sync' }, () => {
+                if (mine !== ch) return;
+                const st = ch.presenceState() || {};
+                online = new Set(Object.keys(st));
+                online.add(me.id);                                   // 내 창은 늘 접속 중
+                emit();
+            }).subscribe((status) => {
+                if (status === 'SUBSCRIBED' && mine === ch) ch.track({ at: nowIso() }).catch(() => {});
+            });
+        } catch (e) { console.warn('[접속 상태] 실시간 채널을 열지 못했습니다 — 마지막 접속만 기록합니다', e); }
+    }
+    // 로그인이 끝난 동안은 접속 중으로 보이지 않게 채널에서 빠졌다가, 다시 로그인하면 들어갑니다 (2026-12-11 · js/kob-session.js)
+    //   (이 채널은 공개 키로도 열려 있어, 로그인이 끝나도 저절로 빠지지 않습니다)
+    let paused = false;
+    async function pause() {
+        if (!me || paused) return;
+        paused = true;
+        const old = ch; ch = null; online = new Set(); emit();
+        const c = window.kobSupabase;
+        if (old && c && c.removeChannel) { try { await c.removeChannel(old); } catch (e) { /* 이미 끊김 */ } }
+    }
+    function resume() {
+        if (!me || !paused) return;
+        paused = false; online = new Set([me.id]);
+        openChannel(); emit();
+    }
+
     async function start(user) {
         if (me || !user || !user.id) return;
         me = { id: String(user.id) };
@@ -52,22 +84,10 @@
         write(Object.assign({ lastSeen: nowIso() }, lastLogin ? { lastLogin } : {}));
         online = new Set([me.id]);
         emit();
-        if (c && c.channel) {
-            try {
-                ch = c.channel('gw-presence', { config: { presence: { key: me.id } } });
-                ch.on('presence', { event: 'sync' }, () => {
-                    const st = ch.presenceState() || {};
-                    online = new Set(Object.keys(st));
-                    online.add(me.id);                                   // 내 창은 늘 접속 중
-                    emit();
-                }).subscribe((status) => {
-                    if (status === 'SUBSCRIBED') ch.track({ at: nowIso() }).catch(() => {});
-                });
-            } catch (e) { console.warn('[접속 상태] 실시간 채널을 열지 못했습니다 — 마지막 접속만 기록합니다', e); }
-        }
-        setInterval(() => { if (document.visibilityState === 'visible') seen(); }, BEAT_MS);
-        document.addEventListener('visibilitychange', seen);
-        window.addEventListener('pagehide', seen);
+        openChannel();
+        setInterval(() => { if (document.visibilityState === 'visible' && !paused) seen(); }, BEAT_MS);
+        document.addEventListener('visibilitychange', () => { if (!paused) seen(); });
+        window.addEventListener('pagehide', () => { if (!paused) seen(); });
         window.addEventListener('storage', (e) => { if (e.key === KEY) emit(); });   // 다른 사람의 마지막 접속이 바뀜
     }
     function info(id) {
@@ -75,7 +95,7 @@
         return { online: online.has(String(id)), lastLogin: r.lastLogin || '', lastSeen: r.lastSeen || '' };
     }
     window.kobPresence = {
-        KEY, start, info,
+        KEY, start, info, pause, resume,
         isOnline: (id) => online.has(String(id)),
         onlineIds: () => Array.from(online),
         enabled: () => !!me
